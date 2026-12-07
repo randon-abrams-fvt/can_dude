@@ -32,6 +32,27 @@ Win32/DirectX 11 backend. These are design targets based on the supplied UI
 reference, not descriptions of the existing wxWidgets application. Exact
 dependency versions, packaging, and third-party license review are open.
 
+### Distribution requirement and deferred packaging work
+
+The final application should be distributable as a single executable that
+engineers can copy to another supported Windows machine. Bundle application
+assets and dependencies wherever licensing and technical constraints permit;
+do not require a separate font installation. The UI font is Roboto Mono Nerd
+Font Mono Regular, embedded in the Windows executable.
+
+- [ ] Validate a self-contained Release build on a clean Windows machine:
+  statically link eligible application libraries and the C++ runtime, retain
+  required license notices, and check runtime DLL dependencies.
+- [ ] Decide how to redistribute PCAN-Basic under its license and document
+  Windows and PCAN hardware-driver prerequisites. OS components and installed
+  hardware drivers cannot be assumed to travel inside a user-mode executable.
+- [ ] If required dependencies cannot be delivered reliably in a single
+  executable, build an installer with the necessary runtime dependencies.
+  Installer implementation is explicitly deferred.
+
+The current offline build still requires dbcppp's DLL beside the executable.
+Embedding the font does not yet satisfy the full final distribution goal.
+
 ## Behavioral requirements
 
 - Load ordinary DBC files without requiring CANdoot-specific attributes.
@@ -188,7 +209,8 @@ interpreted as supported.
 
 - **Connection:** discover adapters, select channel/settings, connect and
   disconnect, and show errors and connection state.
-- **DBC and messages:** load a DBC; list messages with separate decode and
+- **DBC and messages:** select a DBC through a native file explorer dialog;
+  list messages with separate decode and
   simulation controls, searchable/filterable as needed; expose configuration
   save/load and conflicts.
 - **Live trace:** show raw frames with channel, direction, identity, payload,

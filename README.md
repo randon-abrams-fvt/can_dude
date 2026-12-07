@@ -98,7 +98,10 @@ To inspect a DBC without launching the GUI:
 
 ### Using the application
 
-Enter the full path to a DBC in **Workspace** and click **Load DBC**. Select
+Click **Open DBC...** in **Workspace** and select a file in the native Windows
+file picker. The dialog filters for `.dbc` files; cancelling keeps the
+current database loaded. The selected path is shown in the workspace.
+Select
 a message to edit its physical signal values, enable its simulation checkbox,
 and connect loopback. Enabling while connected also starts simulation
 automatically. Use **Plot** beside a signal to capture its decoded values.
@@ -108,6 +111,20 @@ The demo keeps the latest 1024 trace entries and 2048 points for one selected
 plot and reports removed-item counts. These are development limits, not the
 final retention policy. Disconnect before replacing a database if you want to
 inspect its final state; loading a new DBC resets the loopback session.
+
+The UI uses **Roboto Mono Nerd Font Mono Regular** at 20 px, embedded in the
+Windows executable. No system font installation or external font file is
+needed at runtime.
+
+### Distribution target
+
+The final release should be a self-contained executable engineers can copy
+to another Windows machine. The current build is **not yet fully
+self-contained**: it still needs dbcppp's DLL beside the executable.
+Static linking/runtime dependency validation and PCAN SDK redistribution are
+remaining work. Windows system components and PCAN drivers will remain
+prerequisites. If single-executable distribution is not feasible, an installer
+is a deferred work item; it is not being built now.
 
 ### Build troubleshooting
 
@@ -168,6 +185,7 @@ directory; include these with any redistributed binaries.
 | Bundled Boost headers | As supplied by that dbcppp revision | Boost Software License 1.0 |
 | Dear ImGui | 1.91.9b docking, `52fe0a05` | MIT |
 | ImPlot | 0.17, `4707b245` | MIT |
+| Roboto Mono Nerd Font Mono Regular | Nerd Fonts 3.4.0, `fa7b8599` | Upstream Apache 2.0 and Nerd Fonts notices in `assets/fonts/` |
 
 The supplied PCAN-Basic readme identifies version 5.1.0.1194 and restricts use
 to PEAK/OEM hardware. Its EULA and deployment must be reviewed before enabling
