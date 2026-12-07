@@ -19,6 +19,9 @@ jobs:
     runs-on: windows-2022
     steps:
       - uses: actions/checkout@v4
+      - name: Test PowerShell build scripts
+        shell: powershell
+        run: .\tests\build_scripts_tests.ps1
       - name: Configure desktop application
         run: cmake --preset windows-debug
       - name: Build
