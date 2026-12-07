@@ -2,13 +2,19 @@
 
 #include "can_dude/engine.hpp"
 
-#include <array>
+#include <functional>
+#include <optional>
 
 namespace can_dude {
 
 class App {
 public:
+    using FilePicker = std::function<std::optional<std::filesystem::path>()>;
+    explicit App(FilePicker picker);
     void open(const std::filesystem::path& path);
+    void browse();
+    const std::filesystem::path& loaded_path() const noexcept;
+    const std::string& error() const noexcept;
     void render();
 
 private:
@@ -16,8 +22,8 @@ private:
     void signals(const Snapshot& snapshot);
     void trace(const Snapshot& snapshot);
     void plot(const Snapshot& snapshot);
-    void load();
-    std::array<char, 2048> path_{};
+    FilePicker picker_;
+    std::filesystem::path loaded_path_;
     std::shared_ptr<const Database> database_;
     Engine engine_;
     std::size_t selected_{};

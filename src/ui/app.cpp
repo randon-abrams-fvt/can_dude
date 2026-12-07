@@ -4,6 +4,7 @@
 #include <implot.h>
 
 #include <stdexcept>
+#include <utility>
 
 namespace can_dude {
 namespace {
@@ -20,23 +21,34 @@ void initial_window(float x, float y, float width, float height) {
 
 }
 
+App::App(FilePicker picker) : picker_(std::move(picker)) {
+    if (!picker_) {
+        throw std::invalid_argument("A DBC file picker is required");
+    }
+}
+
 void App::open(const std::filesystem::path& path) {
     auto database = Database::load(path);
     engine_.load(database);
     database_ = std::move(database);
+    loaded_path_ = path;
     selected_ = 0;
     plotted_name_.clear();
     error_.clear();
 }
 
-void App::load() {
+void App::browse() {
     try {
-        const std::string utf8(path_.data());
-        open(std::filesystem::path(std::u8string(utf8.begin(), utf8.end())));
+        if (const auto path = picker_()) {
+            open(*path);
+        }
     } catch (const std::exception& error) {
         error_ = error.what();
     }
 }
+
+const std::filesystem::path& App::loaded_path() const noexcept { return loaded_path_; }
+const std::string& App::error() const noexcept { return error_; }
 
 void App::render() {
     ImGui::DockSpaceOverViewport(0, ImGui::GetMainViewport());
@@ -45,9 +57,8 @@ void App::render() {
     ImGui::Begin("Workspace");
     ImGui::TextUnformatted("CAN Dude - offline foundation");
     ImGui::TextWrapped("Loopback only. No PCAN hardware is opened. Selections are not saved yet.");
-    ImGui::InputText("DBC path", path_.data(), path_.size());
-    if (ImGui::Button("Load DBC")) {
-        load();
+    if (ImGui::Button("Open DBC...")) {
+        browse();
         snapshot = engine_.snapshot();
     }
     ImGui::SameLine();
@@ -56,6 +67,13 @@ void App::render() {
         engine_.connect_loopback(!snapshot.connected);
     }
     ImGui::EndDisabled();
+    if (loaded_path_.empty()) {
+        ImGui::TextUnformatted("No DBC loaded.");
+    } else {
+        const auto utf8 = loaded_path_.u8string();
+        const std::string display(utf8.begin(), utf8.end());
+        ImGui::TextWrapped("DBC: %s", display.c_str());
+    }
     ImGui::TextUnformatted(snapshot.connected ? "LOOPBACK CONNECTED" : "DISCONNECTED");
     ImGui::TextWrapped("Enabled messages transmit automatically in loopback when connected.");
     if (!error_.empty()) {

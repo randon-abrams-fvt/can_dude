@@ -1,4 +1,7 @@
 #include "app.hpp"
+#include "font.hpp"
+#include "resources.h"
+#include "windows_dialog.hpp"
 
 #include <windows.h>
 #include <d3d11.h>
@@ -120,12 +123,22 @@ struct Gui {
 int run(HWND window) {
     Renderer renderer(window);
     Gui gui;
+    const auto instance = GetModuleHandleW(nullptr);
+    const auto font_resource = FindResourceW(instance, MAKEINTRESOURCEW(IDR_UI_FONT), RT_RCDATA);
+    if (!font_resource) {
+        throw std::runtime_error("Embedded Roboto Mono Nerd Font resource was not found");
+    }
+    const auto font_data = LoadResource(instance, font_resource);
+    if (!font_data) {
+        throw std::runtime_error("Cannot read the embedded Roboto Mono Nerd Font resource");
+    }
+    can_dude::load_ui_font(LockResource(font_data), SizeofResource(instance, font_resource));
     gui.platform_ready = ImGui_ImplWin32_Init(window);
     gui.renderer_ready = ImGui_ImplDX11_Init(renderer.device.Get(), renderer.context.Get());
     if (!gui.platform_ready || !gui.renderer_ready) {
         throw std::runtime_error("ImGui backend initialization failed");
     }
-    can_dude::App app;
+    can_dude::App app([window] { return can_dude::choose_dbc_file(window); });
     ShowWindow(window, SW_SHOWDEFAULT);
     UpdateWindow(window);
     bool quit = false;
