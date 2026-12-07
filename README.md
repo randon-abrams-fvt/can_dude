@@ -26,19 +26,77 @@ copied into this repository or distributed by this build.
 
 ## Build on Windows
 
-Requires Visual Studio 2022 with Desktop development with C++, a Windows SDK,
-CMake 3.24+, Git, and network access on the first configure.
+Install Visual Studio 2022 with the **Desktop development with C++** workload
+and a Windows SDK. Also install Git and CMake 3.24 or newer, and make sure
+`git`, `cmake`, and `ctest` are available in your terminal. The first configure
+downloads the pinned dependencies, so it requires network access. PCAN
+hardware and the PCAN SDK are not required for this offline build.
+
+Open PowerShell (or Developer PowerShell for VS 2022), clone the repository,
+and enter its root directory:
 
 ```powershell
-cmake --preset windows-debug
-cmake --build --preset windows-debug --parallel 2
+git clone git@github.com:randon-abrams-fvt/can_dude.git
+cd can_dude
+```
+
+If you already have a checkout, use that directory instead. The PowerShell
+scripts locate the repository using their own path, so they also work when
+invoked by full path from another directory.
+
+Configure, compile, test, and launch the Debug application, in that order.
+Only proceed to the next command if the preceding command succeeds:
+
+```powershell
+.\config.ps1 -Debug
+.\build.ps1 -Debug
 ctest --preset windows-debug
 .\build\windows\Debug\can_dude.exe
 ```
 
-`windows-release` is also available as a build preset. dbcppp's runtime DLL is
-built beside the executables. Windows backend execution must be verified on
-Windows; the development-host tests do not establish DirectX or PCAN operation.
+For an optimized Release build:
+
+```powershell
+.\config.ps1 -Release
+.\build.ps1 -Release
+ctest --test-dir build/windows -C Release --output-on-failure
+.\build\windows\Release\can_dude.exe
+```
+
+`config.ps1` and `build.ps1` default to Debug when no flag is provided.
+Passing both `-Debug` and `-Release` is an error. The configure presets share
+the Visual Studio build directory; the build flag selects Debug or Release.
+Run config before the first build. The scripts stop on CMake failures.
+
+To clean compiled outputs for both configurations:
+
+```powershell
+.\clean.ps1
+```
+
+Clean preserves CMake's configuration and downloaded dependencies so you can
+build again without reconfiguring. It does not delete source files or
+resources.
+
+The scripts support Windows PowerShell 5.1 and PowerShell 7. Their focused
+tests use a mock CMake command, so they do not compile or clean real outputs:
+
+```powershell
+.\tests\build_scripts_tests.ps1
+```
+
+dbcppp's runtime DLL is built beside the
+executables. Keep that DLL next to the application if you move the build.
+Windows backend execution must be verified on Windows; the development-host
+tests do not establish DirectX or PCAN operation.
+
+To inspect a DBC without launching the GUI:
+
+```powershell
+.\build\windows\Debug\can_dude_inspect.exe "C:\path\to\example.dbc"
+```
+
+### Using the application
 
 Enter the full path to a DBC in **Workspace** and click **Load DBC**. Select
 a message to edit its physical signal values, enable its simulation checkbox,
@@ -51,10 +109,27 @@ plot and reports removed-item counts. These are development limits, not the
 final retention policy. Disconnect before replacing a database if you want to
 inspect its final state; loading a new DBC resets the loopback session.
 
+### Build troubleshooting
+
+- **Command not found:** check that Git and CMake are installed and on `PATH`.
+- **PowerShell blocks scripts:** if your organization's policy permits it,
+  invoke a trusted script with `powershell -NoProfile -ExecutionPolicy Bypass
+  -File .\config.ps1 -Debug` (likewise for build or clean). This applies only
+  to that process; do not change machine-wide policy.
+- **Visual Studio generator unavailable:** install Visual Studio 2022's C++
+  workload and Windows SDK, then reopen the terminal.
+- **Dependency download fails:** check network access to GitHub and rerun
+  configure. Compilation cannot proceed until configuration succeeds.
+- **Executable not found:** confirm the build succeeded and use the matching
+  `Debug` or `Release` output directory.
+- **dbcppp DLL missing:** run the build again and launch from the output
+  directory with the DLL present, rather than moving only the executable.
+
 ## Portable build and tests
 
 Requires a C++20 compiler and standard library supporting `std::jthread`,
-CMake, Git, and Ninja.
+CMake, Git, and Ninja. Run these commands from the repository root. This
+build produces the inspector and tests, not a Linux desktop GUI.
 
 ```sh
 cmake --preset core-debug -DCAN_DUDE_CHECK_UI=ON
