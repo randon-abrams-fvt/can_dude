@@ -1,15 +1,31 @@
 # CAN Dude architecture
 
-Status: initial design, not an implementation or a compatibility guarantee.
+Status: target design with an initial offline implementation; not a
+compatibility guarantee.
+
+## Implementation checkpoint
+
+The repository now has a C++20/CMake core, a DBC inspector, a background
+loopback simulator and an ImGui/ImPlot UI with a Win32/DX11 entry point.
+dbcppp is pinned to 3.8.0 with XML and utility targets disabled. The supplied
+DBC loads as 61 messages and 335 signals; it uses `GenMsgCycleTime`, which this
+implementation interprets in milliseconds, not a universal J1939 timing rule.
+Basic multiplexing and integer signals are supported; extended multiplexing,
+floating-point signals, and non-Classical-CAN payloads are explicitly unavailable.
+
+PCAN connectivity, configuration persistence, and DBC Save/Save As are still
+target features, not implemented behavior. Core and headless UI validation
+run without hardware; the Windows graphics backend still requires validation
+on Windows. See the README for build instructions and current limitations.
 
 ## Goals and scope
 
 CAN Dude is a new Windows desktop application for working with CAN networks.
-The first release targets PCAN connectivity, live trace, DBC-based decoding
+The first release targets Classical CAN over PCAN, live trace, DBC-based decoding
 and simulation, and signal plotting. It will not include a licensing system.
-MDF logging is deferred. Trace replay and custom-message playback are
-separate features in the existing application; their inclusion and priority
-in the new application remain to be decided.
+Trace logging, MDF logging, trace replay, and custom-message playback are
+deferred. The initial scope is one active channel and one loaded DBC; CAN FD
+and multiple channels or DBCs are deferred.
 
 The UI direction is C++20 with CMake, Dear ImGui docking, ImPlot, and a
 Win32/DirectX 11 backend. These are design targets based on the supplied UI
@@ -23,12 +39,19 @@ dependency versions, packaging, and third-party license review are open.
   decoding and simulation selections independently.
 - Ignore legacy CANdoot-specific selection attributes when determining
   selections. Preserve standard DBC semantics and useful standard metadata.
-- Support saving selections and simulation settings in application-owned
-  configuration, separate from the DBC. The intended scope is per project or
-  DBC; a per-DBC configuration is a proposed starting point.
-- Proposed safety behavior: loading a DBC or restoring a configuration does
-  not itself transmit frames; simulation requires a separate, visible user
-  start action. Confirm the exact start/stop interaction during design.
+- Save selections and simulation settings in an application-owned, per-DBC
+  configuration. Selection controls do not require changes to the DBC.
+- Enabled simulation messages transmit automatically when a channel is
+  connected. Restored enabled selections also become active automatically;
+  loading their configuration while connected or connecting after restoration
+  can therefore cause transmission without another start action. Show the
+  enabled and connected state clearly.
+- Use a DBC-provided start value where available; otherwise start at zero.
+  If a value cannot be encoded, report the error and do not transmit the
+  affected message until it is corrected.
+- Use a cycle time from the DBC where available, otherwise default to 250 ms.
+  Allow users to edit and explicitly save cycle times into the DBC using Save
+  or Save As, warning before overwriting an existing file.
 - Report connection, parsing, configuration, encoding, and transmission errors
   to the user rather than presenting failed operations as successful.
 
@@ -60,11 +83,11 @@ loops directly.
 |---|---|
 | Application controller | Own component lifetimes, coordinate commands and state, and surface status and errors. |
 | Transport service | Manage adapter discovery, connection, receive, send, shutdown, and status. Expose vendor-independent frame and error types. |
-| PCAN adapter | Isolate PCANBasic-specific discovery, channel setup, frame conversion, and error mapping. The required SDK version and deployment are not yet established. |
-| DBC service | Parse and validate a DBC into an immutable model, including message identity, signal layout, byte order, signedness, scaling, units, and multiplexing. Select a parser after validating its license and feature support. |
+| PCAN adapter | Isolate PCANBasic-specific discovery, channel setup, frame conversion, and error mapping. The supplied SDK readme identifies 5.1.0.1194; deployment and hardware remain unverified. |
+| DBC service | Parse and validate a DBC through dbcppp into an immutable model, including message identity, signal layout, byte order, signedness, scaling, units, and supported multiplexing. |
 | Selection and project configuration | Maintain independent decode/simulate selections and per-message simulation settings; load and save application-owned configuration without editing the DBC. |
 | Decoder | Match received frames to DBC messages and decode selected messages into typed signal samples. Keep raw frames available even if decoding fails or is disabled. |
-| Simulator | Hold user-configured signal values and scheduling settings, encode selected messages, and request transmission only while explicitly running. |
+| Simulator | Hold signal values and scheduling settings, encode enabled messages, and request transmission while connected. |
 | Trace | Display raw traffic and relevant status independently of decoding selection. Filtering and retention are application settings, not DBC tags. |
 | Plot service | Retain bounded, timestamped samples for user-selected decoded signals and provide snapshots to ImPlot. |
 | UI panels | Display state and issue commands; keep rendering and graphics operations on the UI thread. |
@@ -95,22 +118,27 @@ require explicit capability and compatibility decisions.
 
 ### Simulation and transmit
 
-1. The user selects messages, configures values and timing, connects an
-   appropriate channel, and explicitly starts simulation. Selection alone
-   does not send anything.
+1. The user enables messages and connects a channel. Enabled messages become
+   eligible to transmit automatically; this includes enabled selections
+   restored from a saved configuration.
 2. A scheduler uses a monotonic clock and the active configuration to decide
    when messages are due. A codec encodes values using the loaded DBC; invalid
    or unencodable values are reported.
 3. The transmit service submits frames to the adapter and reports the result.
    Queue acceptance and adapter-reported send success are distinct; neither
    alone proves that another device received the frame.
-4. Stop, disconnect, configuration replacement, or shutdown stops scheduling
-   and prevents stale pending simulation frames from being sent afterward.
-   In-flight adapter calls and their completion must be handled explicitly.
+4. Disabling a message, disconnect, configuration replacement, or shutdown
+   stops scheduling affected messages and prevents stale pending simulation
+   frames from being sent afterward. In-flight adapter calls and their
+   completion must be handled explicitly. A replacement configuration may
+   independently enable new messages and start their transmission if connected.
 
-Cycle-time defaults and whether relevant standard DBC metadata should suggest
-a cycle time remain open. No message is sent merely because a DBC contains a
-cycle-time attribute.
+Use a 250 ms default when a message has no usable cycle time. A DBC cycle-time
+attribute supplies timing, not permission to transmit. The user expects a
+J1939-related standard parameter to provide cycle times. The supplied sample
+contains `GenMsgCycleTime`; the first implementation supports its conventional
+millisecond interpretation. This does not establish a general J1939 timing
+inference.
 
 ### Threading, limits, and shutdown
 
@@ -130,20 +158,24 @@ adapter and UI resources; disconnect and repeated connect/stop must be safe.
 
 ## DBC and configuration model
 
-Keep the parsed DBC immutable and place user choices in a separate,
-versioned configuration. At minimum the configuration needs the DBC
-reference/identity, independent per-message decode and simulation choices,
-and simulation values, timing, and channel mappings when configured. The
-exact storage format and project structure are undecided.
+Keep the in-memory parsed DBC model immutable between explicit loads or edits.
+Place user selections and simulation settings in a separate, versioned per-DBC
+configuration. At minimum it needs the DBC reference/identity, independent
+per-message decode and simulation choices, and simulation values and timing
+when configured. The exact storage format and file location are undecided.
+Cycle-time changes can also be explicitly saved to the DBC through Save or
+Save As; warn before overwriting. DBC writing must preserve unrelated
+definitions and metadata, and errors must be visible. Validate that the chosen
+parser/writer supports safe round trips before implementing DBC saves.
 
 Message identity must distinguish at least standard and extended IDs, and
 account for channel/network context where relevant. A name alone is not a
 reliable key. Store enough DBC identity to detect a changed or replaced file;
-on mismatch or missing/ambiguous messages, show the user what could not be
-restored rather than silently applying choices to a different message.
-Do not silently enable transmission after restoring saved selections. Save
-via a recoverable, atomic replacement where supported; report read, write,
-and schema-version errors.
+on mismatch or missing/ambiguous messages, ask the user to review what could
+not be restored rather than silently applying choices to a different message. Since
+restored simulation selections can trigger automatic transmission, make
+their state and any conflicts visible. Save via a recoverable, atomic
+replacement where supported; report read, write, and schema-version errors.
 
 DBC parsing and encoding should preserve standard signal behavior, including
 bit layout, byte order, signedness, scale/offset, and supported multiplexing.
@@ -161,8 +193,8 @@ interpreted as supported.
   save/load and conflicts.
 - **Live trace:** show raw frames with channel, direction, identity, payload,
   timestamp and drop/error indicators; provide display filtering.
-- **Simulation:** show selected messages, values and timing, with a clearly
-  visible start/stop state and transmission errors.
+- **Simulation:** show enabled messages, values, timing, automatic-transmit
+  and connection state, and transmission errors. Let users disable messages.
 - **Plots:** choose decoded signals and show bounded time-series data.
 
 The arrangement, keyboard workflow, bulk selection behavior, and visual
@@ -174,24 +206,29 @@ theme are proposals to refine, not a commitment to a specific screen layout.
   nonproprietary fixtures: standard/extended IDs, scaling, signed values,
   byte order, multiplexing and invalid input within the chosen support scope.
 - Configuration tests for defaults, independent selections, legacy-tag
-  independence, save/load, schema errors, and changed/missing DBC messages.
+  independence, save/load, schema errors, and changed/missing DBC messages;
+  test DBC cycle-time Save/Save As and preservation of unrelated content.
 - Deterministic fake-adapter and fake-clock tests for fan-out, bounded queues,
-  schedule timing, explicit start/stop, disconnect, errors, and shutdown.
+  schedule timing, automatic transmit on enable/connect/restore, disabling,
+  disconnect, errors, and shutdown.
 - UI and hardware integration tests after the required Windows environment,
   PCAN SDK, representative data, and separate execution/hardware authorization
   are available. No current runtime compatibility is claimed.
 
 ## Open decisions
 
-1. Per-DBC versus project configuration identity, location, and reconciliation
-   when a DBC changes; multiple DBCs and multi-channel behavior.
-2. PCANBasic version, distribution, licensing, channel capabilities, timestamp
+1. Per-DBC configuration identity, location, and reconciliation when a DBC
+   changes, including changes made through the app.
+2. PCANBasic.dll deployment, adapter model, distribution, licensing,
+   channel capabilities, timestamp
    semantics, and Windows build/deployment.
-3. DBC parser choice, license, supported dialects and multiplexing variants.
-4. Simulation start/stop interaction, cycle-time and initial-value defaults,
-   live editing behavior, scheduler precision, and missed-deadline handling.
-5. Scope and priority of replay, custom messages, logging, and other features.
-6. Trace and plot retention limits, overload policies, and UI workflows.
+3. dbcppp writer integration and faithful round-trip behavior; expansion of
+   supported DBC dialects and multiplexing variants.
+4. Hardware simulation live editing behavior and scheduler precision. The
+   loopback implementation applies edits immediately and skips missed periods.
+5. Trace display and plot retention limits, overload policies, and UI
+   workflows. The user deferred trace logging; that does not decide the
+   in-memory live trace retention policy.
 
 ## Basis and limitations
 
@@ -204,3 +241,8 @@ custom-player components and application-specific DBC attribute handling, but
 did not establish full decode, scheduling, receive fan-out, or error semantics.
 No application execution, network traffic, or hardware interaction was
 performed for that investigation.
+
+The user supplied a representative DBC and the PCAN-Basic SDK under the
+analysis workspace's `resources/` directory. The SDK readme identifies version
+5.1.0.1194. The adapter model has not yet been provided. Neither SDK binaries
+nor the original application have been executed.
