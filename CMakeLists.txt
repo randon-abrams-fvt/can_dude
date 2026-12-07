@@ -29,6 +29,7 @@ if(WIN32)
 endif()
 
 add_library(can_dude_core
+    src/config/config.cpp
     src/dbc/database.cpp
     src/runtime/session.cpp
     src/runtime/engine.cpp)

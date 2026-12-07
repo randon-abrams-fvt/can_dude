@@ -27,8 +27,8 @@ public:
     void set_simulate(std::size_t message, bool enabled);
     void set_value(std::size_t message, std::size_t signal, double value);
     void set_cycle_time(std::size_t message, std::chrono::milliseconds interval);
-    void set_connected(bool connected);
-    bool connected() const noexcept;
+    // The next tick sends every enabled message immediately. Call when transmission (re)starts.
+    void reset_schedule();
     void receive(const Frame& frame);
     void tick(Clock::time_point now, const Send& send);
 
@@ -36,7 +36,6 @@ private:
     std::shared_ptr<const Database> database_;
     std::vector<MessageState> states_;
     std::vector<std::optional<Clock::time_point>> next_;
-    bool connected_{false};
 };
 
 }

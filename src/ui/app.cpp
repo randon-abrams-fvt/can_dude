@@ -3,22 +3,19 @@
 #include <imgui.h>
 #include <implot.h>
 
+#include <algorithm>
 #include <stdexcept>
 #include <utility>
 
 namespace can_dude {
-namespace {
 
-void initial_window(float x, float y, float width, float height) {
+void initial_window(float x, float y, float width, float height, ImGuiCond layout) {
     const auto* viewport = ImGui::GetMainViewport();
     ImGui::SetNextWindowPos(
         ImVec2(viewport->WorkPos.x + x * viewport->WorkSize.x,
-               viewport->WorkPos.y + y * viewport->WorkSize.y), ImGuiCond_FirstUseEver);
+               viewport->WorkPos.y + y * viewport->WorkSize.y), layout);
     ImGui::SetNextWindowSize(
-        ImVec2(width * viewport->WorkSize.x, height * viewport->WorkSize.y),
-        ImGuiCond_FirstUseEver);
-}
-
+        ImVec2(width * viewport->WorkSize.x, height * viewport->WorkSize.y), layout);
 }
 
 App::App(FilePicker picker) : picker_(std::move(picker)) {
@@ -29,12 +26,73 @@ App::App(FilePicker picker) : picker_(std::move(picker)) {
 
 void App::open(const std::filesystem::path& path) {
     auto database = Database::load(path);
+    const auto hash = hash_file(path);
+    const auto config_file = config_path_for(path);
+    std::optional<DbcConfig> saved;
+    std::string config_error;
+    try {
+        saved = load_config(config_file);
+    } catch (const std::exception& error) {
+        config_error = std::string("Could not load the saved configuration: ") + error.what();
+    }
     engine_.load(database);
+    relayout_ = relayout_ || !database_;
     database_ = std::move(database);
     loaded_path_ = path;
+    config_file_ = config_file;
+    dbc_hash_ = hash;
     selected_ = 0;
     plotted_name_.clear();
     error_.clear();
+    warnings_.clear();
+    config_saved_ = saved.has_value();
+    if (saved) {
+        restore(reconcile(*database_, dbc_hash_, *saved));
+    }
+    if (!config_error.empty()) {
+        warnings_.push_back(config_error);
+    }
+    saved_text_ = current_config_text(engine_.snapshot());
+}
+
+void App::restore(const RestoredConfig& restored) {
+    warnings_ = restored.warnings;
+    // An open connection keeps its adapter and baud; the saved ones apply after disconnecting.
+    if (!engine_.snapshot().connected) {
+        pending_ = restored.connection;
+    } else if (restored.connection.adapter != pending_.adapter ||
+               restored.connection.baud != pending_.baud) {
+        warnings_.push_back("The saved adapter settings were not applied while connected.");
+    }
+    const auto& messages = database_->messages();
+    for (std::size_t i = 0; i < restored.messages.size(); ++i) {
+        const auto& saved = restored.messages[i];
+        if (!saved) {
+            continue;
+        }
+        const auto& name = messages[i].name;
+        engine_.set_decode(i, saved->decode);
+        try {
+            engine_.set_cycle_time(i, saved->cycle_time);
+        } catch (const std::exception& error) {
+            warnings_.push_back(name + ": " + error.what());
+        }
+        for (const auto& value : saved->signals) {
+            const auto& signals = messages[i].signals;
+            const auto found = std::find_if(signals.begin(), signals.end(),
+                                            [&](const Signal& signal) { return signal.name == value.name; });
+            if (found != signals.end()) {
+                engine_.set_value(i, static_cast<std::size_t>(found - signals.begin()), value.value);
+            }
+        }
+        if (saved->simulate) {
+            try {
+                engine_.set_simulate(i, true);
+            } catch (const std::exception& error) {
+                warnings_.push_back(name + " was not enabled for simulation: " + error.what());
+            }
+        }
+    }
 }
 
 void App::browse() {
@@ -47,112 +105,71 @@ void App::browse() {
     }
 }
 
+void App::guarded(const std::function<void()>& action) {
+    try {
+        action();
+        error_.clear();
+    } catch (const std::exception& error) {
+        error_ = error.what();
+    }
+}
+
+void App::connect() { guarded([&] { engine_.connect(pending_); }); }
+void App::disconnect() { guarded([&] { engine_.disconnect(); }); }
+void App::start() { guarded([&] { engine_.start(); }); }
+void App::stop() { guarded([&] { engine_.stop(); }); }
+
+std::string App::current_config_text(const Snapshot& snapshot) const {
+    return serialize_config(
+        capture_config(loaded_path_, dbc_hash_, *database_, pending_, snapshot.states));
+}
+
+void App::save() {
+    if (!database_) {
+        error_ = "Load a DBC first";
+        return;
+    }
+    try {
+        const auto snapshot = engine_.snapshot();
+        save_config(config_file_,
+                    capture_config(loaded_path_, dbc_hash_, *database_, pending_, snapshot.states));
+        saved_text_ = current_config_text(snapshot);
+        config_saved_ = true;
+        warnings_.clear();
+        error_.clear();
+    } catch (const std::exception& error) {
+        error_ = std::string("Could not save the configuration: ") + error.what();
+    }
+}
+
 const std::filesystem::path& App::loaded_path() const noexcept { return loaded_path_; }
+const std::filesystem::path& App::config_file() const noexcept { return config_file_; }
 const std::string& App::error() const noexcept { return error_; }
+const std::vector<std::string>& App::warnings() const noexcept { return warnings_; }
+ConnectionSettings& App::connection_settings() noexcept { return pending_; }
+Snapshot App::snapshot() const { return engine_.snapshot(); }
+
+bool App::unsaved() const {
+    return database_ && current_config_text(engine_.snapshot()) != saved_text_;
+}
 
 void App::render() {
     ImGui::DockSpaceOverViewport(0, ImGui::GetMainViewport());
-    auto snapshot = engine_.snapshot();
-    initial_window(0, 0, 1, 0.22f);
-    ImGui::Begin("Workspace");
-    ImGui::TextUnformatted("CAN Dude - offline foundation");
-    ImGui::TextWrapped("Loopback only. No PCAN hardware is opened. Selections are not saved yet.");
-    if (ImGui::Button("Open DBC...")) {
-        browse();
-        snapshot = engine_.snapshot();
+    const auto snapshot = engine_.snapshot();
+    const auto layout = relayout_ ? ImGuiCond_Always : ImGuiCond_FirstUseEver;
+    config_panel(snapshot, layout);
+    if (database_) {
+        signals(snapshot, layout);
     }
-    ImGui::SameLine();
-    ImGui::BeginDisabled(!database_);
-    if (ImGui::Button(snapshot.connected ? "Disconnect loopback" : "Connect loopback")) {
-        engine_.connect_loopback(!snapshot.connected);
+    trace(snapshot, layout);
+    if (database_) {
+        plot(snapshot, layout);
     }
-    ImGui::EndDisabled();
-    if (loaded_path_.empty()) {
-        ImGui::TextUnformatted("No DBC loaded.");
-    } else {
-        const auto utf8 = loaded_path_.u8string();
-        const std::string display(utf8.begin(), utf8.end());
-        ImGui::TextWrapped("DBC: %s", display.c_str());
-    }
-    ImGui::TextUnformatted(snapshot.connected ? "LOOPBACK CONNECTED" : "DISCONNECTED");
-    ImGui::TextWrapped("Enabled messages transmit automatically in loopback when connected.");
-    if (!error_.empty()) {
-        ImGui::TextWrapped("Error: %s", error_.c_str());
-    }
-    ImGui::End();
-    if (!database_) {
-        return;
-    }
-    messages(snapshot);
-    signals(snapshot);
-    trace(snapshot);
-    plot(snapshot);
+    relayout_ = false;
 }
 
-void App::messages(const Snapshot& snapshot) {
-    initial_window(0, 0.22f, 0.55f, 0.38f);
-    ImGui::Begin("Messages");
-    static ImGuiTextFilter filter;
-    filter.Draw("Search");
-    if (ImGui::BeginTable("messages", 5,
-                         ImGuiTableFlags_Borders | ImGuiTableFlags_RowBg | ImGuiTableFlags_ScrollY)) {
-        ImGui::TableSetupColumn("Decode");
-        ImGui::TableSetupColumn("Simulate");
-        ImGui::TableSetupColumn("CAN ID");
-        ImGui::TableSetupColumn("Message");
-        ImGui::TableSetupColumn("Cycle (ms)");
-        ImGui::TableHeadersRow();
-        const auto& messages = database_->messages();
-        for (std::size_t i = 0; i < messages.size(); ++i) {
-            const auto& message = messages[i];
-            if (!filter.PassFilter(message.name.c_str())) {
-                continue;
-            }
-            ImGui::PushID(static_cast<int>(i));
-            ImGui::TableNextRow();
-            ImGui::TableNextColumn();
-            bool decode = snapshot.states[i].decode;
-            if (ImGui::Checkbox("##decode", &decode)) {
-                engine_.set_decode(i, decode);
-            }
-            ImGui::TableNextColumn();
-            bool simulate = snapshot.states[i].simulate;
-            ImGui::BeginDisabled(!message.unsupported_reason.empty());
-            if (ImGui::Checkbox("##simulate", &simulate)) {
-                try {
-                    engine_.set_simulate(i, simulate);
-                    error_.clear();
-                } catch (const std::runtime_error& error) {
-                    error_ = message.name + ": " + error.what();
-                }
-            }
-            ImGui::EndDisabled();
-            ImGui::TableNextColumn();
-            ImGui::Text("%08X %s", message.id, message.extended ? "EXT" : "STD");
-            ImGui::TableNextColumn();
-            if (ImGui::Selectable(message.name.c_str(), selected_ == i)) {
-                selected_ = i;
-            }
-            ImGui::TableNextColumn();
-            int interval = static_cast<int>(snapshot.states[i].cycle_time.count());
-            ImGui::SetNextItemWidth(100);
-            if (ImGui::InputInt("##cycle", &interval, 0, 0)) {
-                try {
-                    engine_.set_cycle_time(i, std::chrono::milliseconds{interval});
-                    error_.clear();
-                } catch (const std::invalid_argument& error) {
-                    error_ = error.what();
-                }
-            }
-            ImGui::PopID();
-        }
-        ImGui::EndTable();
-    }
-    ImGui::End();
-}
-
-void App::signals(const Snapshot& snapshot) {
-    initial_window(0.55f, 0.22f, 0.45f, 0.38f);
+void App::signals(const Snapshot& snapshot, ImGuiCond layout) {
+    initial_window(0.42f, 0, 0.58f, 0.34f, layout);
     ImGui::Begin("Signals and simulation");
     const auto& message = database_->messages()[selected_];
     const auto& state = snapshot.states[selected_];
@@ -199,9 +216,13 @@ void App::signals(const Snapshot& snapshot) {
     ImGui::End();
 }
 
-void App::trace(const Snapshot& snapshot) {
-    initial_window(0, 0.60f, 0.55f, 0.40f);
-    ImGui::Begin("Live trace (loopback)");
+void App::trace(const Snapshot& snapshot, ImGuiCond layout) {
+    if (database_) {
+        initial_window(0.42f, 0.34f, 0.58f, 0.33f, layout);
+    } else {
+        initial_window(0.42f, 0, 0.58f, 1.0f, layout);
+    }
+    ImGui::Begin("Live trace");
     ImGui::Text("Recent 1024 entries; %zu older entries removed", snapshot.removed_trace_entries);
     if (ImGui::BeginTable("trace", 5,
                          ImGuiTableFlags_Borders | ImGuiTableFlags_RowBg | ImGuiTableFlags_ScrollY)) {
@@ -239,12 +260,12 @@ void App::trace(const Snapshot& snapshot) {
     ImGui::End();
 }
 
-void App::plot(const Snapshot& snapshot) {
-    initial_window(0.55f, 0.60f, 0.45f, 0.40f);
+void App::plot(const Snapshot& snapshot, ImGuiCond layout) {
+    initial_window(0.42f, 0.67f, 0.58f, 0.33f, layout);
     ImGui::Begin("Signal plot");
     ImGui::Text("Recent 2048 points; %zu older points removed", snapshot.removed_plot_points);
     if (plotted_name_.empty()) {
-        ImGui::TextUnformatted("Choose a signal with Plot, then enable simulation and connect loopback.");
+        ImGui::TextUnformatted("Choose a signal with Plot, then connect, enable simulation and press Start.");
     } else {
         plot_times_.clear();
         plot_values_.clear();

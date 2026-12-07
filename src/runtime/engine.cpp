@@ -1,5 +1,6 @@
 #include "can_dude/engine.hpp"
 
+#include <algorithm>
 #include <stdexcept>
 
 namespace can_dude {
@@ -16,12 +17,10 @@ void Engine::load(std::shared_ptr<const Database> database) {
     auto replacement = std::make_unique<Session>(std::move(database));
     std::lock_guard lock(mutex_);
     session_ = std::move(replacement);
-    trace_.clear();
     plot_.clear();
     plotted_.reset();
-    removed_trace_entries_ = 0;
     removed_plot_points_ = 0;
-    origin_ = Session::Clock::now();
+    wake_.notify_all();
 }
 
 Session& Engine::require_session() {
@@ -31,10 +30,46 @@ Session& Engine::require_session() {
     return *session_;
 }
 
-void Engine::connect_loopback(bool connected) {
+void Engine::connect(const ConnectionSettings& settings) {
     std::lock_guard lock(mutex_);
-    require_session().set_connected(connected);
+    const auto& known = adapters();
+    const auto adapter = std::find_if(known.begin(), known.end(),
+                                      [&](const AdapterInfo& info) { return info.id == settings.adapter; });
+    if (adapter == known.end()) {
+        throw std::runtime_error("Unknown adapter: " + settings.adapter);
+    }
+    if (!adapter->implemented) {
+        throw std::runtime_error(adapter->label + ": PCAN transport is not implemented yet");
+    }
+    if (settings.baud == 0) {
+        throw std::invalid_argument("Baud rate must be greater than zero");
+    }
+    connection_ = settings;
+    connected_ = true;
+    running_ = false;
+}
+
+void Engine::disconnect() {
+    std::lock_guard lock(mutex_);
+    connected_ = false;
+    running_ = false;
+}
+
+void Engine::start() {
+    std::lock_guard lock(mutex_);
+    if (!connected_) {
+        throw std::runtime_error("Connect to an adapter before starting");
+    }
+    if (!running_ && session_) {
+        session_->reset_schedule();
+    }
+    running_ = true;
     wake_.notify_all();
+}
+
+void Engine::stop() {
+    std::lock_guard lock(mutex_);
+    running_ = false;
 }
 
 void Engine::set_decode(std::size_t message, bool enabled) {
@@ -70,8 +105,10 @@ void Engine::select_plot(std::size_t message, std::size_t signal) {
 Snapshot Engine::snapshot() const {
     std::lock_guard lock(mutex_);
     Snapshot result;
+    result.connected = connected_;
+    result.running = running_;
+    result.connection = connection_;
     if (session_) {
-        result.connected = session_->connected();
         result.states = session_->states();
     }
     result.trace.assign(trace_.begin(), trace_.end());
@@ -92,8 +129,8 @@ void Engine::append_trace(const Frame& frame, double seconds, bool transmit) {
 void Engine::run(std::stop_token stop) {
     std::unique_lock lock(mutex_);
     while (!stop.stop_requested()) {
-        if (!session_ || !session_->connected()) {
-            wake_.wait(lock, stop, [&] { return session_ && session_->connected(); });
+        if (!active()) {
+            wake_.wait(lock, stop, [&] { return active(); });
             continue;
         }
         if (session_) {

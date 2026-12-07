@@ -1,5 +1,6 @@
 #pragma once
 
+#include "can_dude/config.hpp"
 #include "can_dude/session.hpp"
 
 #include <condition_variable>
@@ -22,6 +23,8 @@ struct PlotPoint {
 
 struct Snapshot {
     bool connected{};
+    bool running{};
+    ConnectionSettings connection;
     std::vector<MessageState> states;
     std::vector<TraceEntry> trace;
     std::vector<PlotPoint> plot;
@@ -35,7 +38,12 @@ public:
     Engine();
     ~Engine();
     void load(std::shared_ptr<const Database> database);
-    void connect_loopback(bool connected);
+    // Connection and run state are independent of the DBC. Connect throws for adapters
+    // without a transport, and Start requires a connection. Loading a DBC keeps both.
+    void connect(const ConnectionSettings& settings);
+    void disconnect();
+    void start();
+    void stop();
     void set_decode(std::size_t message, bool enabled);
     void set_simulate(std::size_t message, bool enabled);
     void set_value(std::size_t message, std::size_t signal, double value);
@@ -47,6 +55,10 @@ private:
     void run(std::stop_token stop);
     void append_trace(const Frame& frame, double seconds, bool transmit);
     Session& require_session();
+    bool active() const noexcept { return connected_ && running_; }
+    ConnectionSettings connection_;
+    bool connected_{};
+    bool running_{};
     mutable std::mutex mutex_;
     std::condition_variable_any wake_;
     std::unique_ptr<Session> session_;

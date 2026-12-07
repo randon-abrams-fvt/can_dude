@@ -27,7 +27,7 @@ target_include_directories(can_dude_widgets PUBLIC
     ${imgui_SOURCE_DIR} ${implot_SOURCE_DIR})
 target_compile_features(can_dude_widgets PUBLIC cxx_std_20)
 
-add_library(can_dude_ui src/ui/app.cpp src/ui/font.cpp)
+add_library(can_dude_ui src/ui/app.cpp src/ui/config_panel.cpp src/ui/font.cpp)
 target_include_directories(can_dude_ui PUBLIC src/ui)
 target_link_libraries(can_dude_ui PUBLIC can_dude_core can_dude_widgets)
 if(BUILD_TESTING)

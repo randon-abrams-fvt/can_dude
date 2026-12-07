@@ -57,17 +57,11 @@ void Session::set_cycle_time(std::size_t message, std::chrono::milliseconds inte
     next_.at(message).reset();
 }
 
-void Session::set_connected(bool connected) {
-    if (connected_ == connected) {
-        return;
-    }
-    connected_ = connected;
+void Session::reset_schedule() {
     for (auto& deadline : next_) {
         deadline.reset();
     }
 }
-
-bool Session::connected() const noexcept { return connected_; }
 
 void Session::receive(const Frame& frame) {
     const auto message = database_->find(frame.id, frame.extended);
@@ -78,9 +72,6 @@ void Session::receive(const Frame& frame) {
 }
 
 void Session::tick(Clock::time_point now, const Send& send) {
-    if (!connected_) {
-        return;
-    }
     for (std::size_t i = 0; i < states_.size(); ++i) {
         auto& state = states_[i];
         if (!state.simulate || (next_[i] && now < *next_[i])) {

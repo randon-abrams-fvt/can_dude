@@ -19,8 +19,9 @@ and a Windows Win32/DirectX 11 ImGui/ImPlot frontend.
 - Explicit validation errors for unencodable values, malformed definitions,
   and unsupported messages. Missed simulation periods are skipped, not burst.
 
-**This is not yet a PCAN-connected application.** PCAN transport, persistent
-per-DBC configurations, and DBC cycle-time Save/Save As remain to be implemented.
+**This is not yet a PCAN-connected application.** PCAN transport and DBC
+cycle-time Save/Save As remain to be implemented. PCAN channels can be selected
+and saved, but connecting to one reports that no transport exists yet.
 The supplied PCAN SDK and example DBC remain external resources; neither is
 copied into this repository or distributed by this build.
 
@@ -98,19 +99,42 @@ To inspect a DBC without launching the GUI:
 
 ### Using the application
 
-Click **Open DBC...** in **Workspace** and select a file in the native Windows
-file picker. The dialog filters for `.dbc` files; cancelling keeps the
-current database loaded. The selected path is shown in the workspace.
-Select
-a message to edit its physical signal values, enable its simulation checkbox,
-and connect loopback. Enabling while connected also starts simulation
-automatically. Use **Plot** beside a signal to capture its decoded values.
+The **Config** panel drives the workflow. The adapter and run controls work
+without a DBC, so you can connect, press Start and watch the raw **Live trace**
+with nothing loaded. **Open DBC...** uses the native Windows file picker
+(filtered to `.dbc`; cancelling keeps the current database). Loading a DBC
+keeps the connection and trace, and adds decoding, simulation and saved
+configuration:
+
+1. **Adapter:** choose the CAN adapter and baud rate, then **Connect** or
+   **Disconnect**. Only the loopback adapter has a transport; the baud rate
+   does not affect it. Settings are locked while connected.
+2. **Start/Stop:** enabled once connected. Simulated messages transmit only
+   while connected and started. Disconnecting also stops.
+3. **Messages:** per-message decode, simulate and cycle-time controls, with
+   search and bulk Decode all/none and Simulate none.
+4. **Configuration:** **Save configuration** writes this DBC's adapter, baud
+   rate, decode/simulate selections, cycle times and edited signal values to
+   an application-owned file. Opening the same DBC restores them (an open connection keeps its adapter and baud, with a warning). The status
+   shows Saved, Unsaved changes or Not saved yet.
+
+Configurations live in `%APPDATA%\can_dude\configs` on Windows, or
+`$XDG_CONFIG_HOME/can_dude/configs` elsewhere; `CAN_DUDE_CONFIG_DIR` overrides
+the folder. The file name comes from the DBC's full path, so same-named DBCs in
+different folders do not share one. The DBC is never modified. If the DBC
+content changed since the save, or a message's ID now has a different name,
+the panel shows a warning and restores only messages that still match.
+Nothing is saved automatically. Restored simulation selections do not
+transmit until you connect and press Start.
+
+Select a message to edit its physical signal values in **Signals and
+simulation**. Use **Plot** beside a signal to capture its decoded values.
 No operation in this version opens hardware or sends physical CAN frames.
 
 The demo keeps the latest 1024 trace entries and 2048 points for one selected
 plot and reports removed-item counts. These are development limits, not the
 final retention policy. Disconnect before replacing a database if you want to
-inspect its final state; loading a new DBC resets the loopback session.
+inspect its final state; loading a new DBC keeps the connection and trace and resets selections and the plot.
 
 The UI uses **Roboto Mono Nerd Font Mono Regular** at 20 px, embedded in the
 Windows executable. No system font installation or external font file is

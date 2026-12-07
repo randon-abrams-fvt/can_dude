@@ -13,8 +13,9 @@ implementation interprets in milliseconds, not a universal J1939 timing rule.
 Basic multiplexing and integer signals are supported; extended multiplexing,
 floating-point signals, and non-Classical-CAN payloads are explicitly unavailable.
 
-PCAN connectivity, configuration persistence, and DBC Save/Save As are still
-target features, not implemented behavior. Core and headless UI validation
+PCAN connectivity and DBC Save/Save As are still target features, not
+implemented behavior. Per-DBC configuration persistence, adapter and baud
+selection, and connect/start controls exist for the loopback adapter. Core and headless UI validation
 run without hardware; the Windows graphics backend still requires validation
 on Windows. See the README for build instructions and current limitations.
 
@@ -62,11 +63,11 @@ Embedding the font does not yet satisfy the full final distribution goal.
   selections. Preserve standard DBC semantics and useful standard metadata.
 - Save selections and simulation settings in an application-owned, per-DBC
   configuration. Selection controls do not require changes to the DBC.
-- Enabled simulation messages transmit automatically when a channel is
-  connected. Restored enabled selections also become active automatically;
-  loading their configuration while connected or connecting after restoration
-  can therefore cause transmission without another start action. Show the
-  enabled and connected state clearly.
+- Connection and Start/Stop do not require a DBC, so a raw trace works with
+  none loaded. Enabled simulation messages transmit only while a channel is connected and
+  the user has pressed Start. Restored enabled selections stay idle until
+  then; disconnecting also stops. Show the enabled, connected and running
+  state clearly.
 - Use a DBC-provided start value where available; otherwise start at zero.
   If a value cannot be encoded, report the error and do not transmit the
   affected message until it is corrected.
@@ -139,9 +140,9 @@ require explicit capability and compatibility decisions.
 
 ### Simulation and transmit
 
-1. The user enables messages and connects a channel. Enabled messages become
-   eligible to transmit automatically; this includes enabled selections
-   restored from a saved configuration.
+1. The user enables messages, connects a channel and presses Start. Enabled
+   messages then transmit, including selections restored from a saved
+   configuration.
 2. A scheduler uses a monotonic clock and the active configuration to decide
    when messages are due. A codec encodes values using the loaded DBC; invalid
    or unencodable values are reported.
@@ -239,8 +240,11 @@ theme are proposals to refine, not a commitment to a specific screen layout.
 
 ## Open decisions
 
-1. Per-DBC configuration identity, location, and reconciliation when a DBC
-   changes, including changes made through the app.
+1. Per-DBC configuration. Implemented as a versioned text file in the user
+   config folder, named from the DBC's full path, with a content hash for
+   change detection and ID-plus-name matching on restore. Still open:
+   relocating or renaming a DBC (the path-derived key then finds no config),
+   a stronger hash than FNV-1a, and DBC changes made through the app.
 2. PCANBasic.dll deployment, adapter model, distribution, licensing,
    channel capabilities, timestamp
    semantics, and Windows build/deployment.
