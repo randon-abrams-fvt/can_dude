@@ -1,0 +1,29 @@
+VERSION ""
+NS_ :
+BS_:
+BU_: Node
+
+BO_ 291 Mixed: 8 Node
+ SG_ Signed : 0|12@1- (0.5,-10) [-1034|1013.5] "unit" Node
+ SG_ Big : 23|12@0+ (1,0) [0|4095] "" Node
+
+BO_ 2147483939 Extended: 1 Node
+ SG_ Value : 0|8@1+ (1,0) [0|255] "" Node
+
+BO_ 512 Multiplexed: 2 Node
+ SG_ Mode M : 0|4@1+ (1,0) [0|15] "" Node
+ SG_ A m1 : 8|8@1+ (1,0) [0|255] "" Node
+ SG_ B m2 : 8|8@1+ (1,0) [0|255] "" Node
+
+BO_ 768 Wide: 8 Node
+ SG_ Wide : 0|64@1+ (1,0) [0|0] "" Node
+
+BA_DEF_ BO_ "GenMsgCycleTime" INT 0 3600000;
+BA_DEF_ SG_ "GenSigStartValue" FLOAT -100000 100000;
+BA_DEF_ BO_ "CanDootDecode" INT 0 1;
+BA_DEF_ BO_ "CanDootSimulate" INT 0 1;
+BA_DEF_DEF_ "GenMsgCycleTime" 0;
+BA_ "GenMsgCycleTime" BO_ 291 100;
+BA_ "GenSigStartValue" SG_ 291 Signed -4;
+BA_ "CanDootDecode" BO_ 291 0;
+BA_ "CanDootSimulate" BO_ 291 1;
