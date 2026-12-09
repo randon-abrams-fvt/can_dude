@@ -241,7 +241,7 @@ void App::trace(const Snapshot& snapshot, ImGuiCond layout) {
                 ImGui::TableNextColumn();
                 ImGui::Text("%.6f", record.seconds);
                 ImGui::TableNextColumn();
-                ImGui::TextUnformatted(record.transmit ? "TX" : "RX (echo)");
+                ImGui::TextUnformatted(record.transmit ? "TX" : "RX");
                 ImGui::TableNextColumn();
                 ImGui::Text("%08X %s", record.frame.id, record.frame.extended ? "EXT" : "STD");
                 ImGui::TableNextColumn();

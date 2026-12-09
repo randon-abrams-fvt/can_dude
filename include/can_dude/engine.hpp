@@ -2,6 +2,7 @@
 
 #include "can_dude/config.hpp"
 #include "can_dude/session.hpp"
+#include "can_dude/transport.hpp"
 
 #include <condition_variable>
 #include <deque>
@@ -30,16 +31,18 @@ struct Snapshot {
     std::vector<PlotPoint> plot;
     std::size_t removed_trace_entries{};
     std::size_t removed_plot_points{};
+    // Set when the transport failed while receiving; the engine is then disconnected.
+    std::string error;
 };
 
-// First transport is loopback-only: no SDK calls or hardware access.
 class Engine {
 public:
-    Engine();
+    explicit Engine(TransportFactory factory = default_transport_factory());
     ~Engine();
     void load(std::shared_ptr<const Database> database);
-    // Connection and run state are independent of the DBC. Connect throws for adapters
-    // without a transport, and Start requires a connection. Loading a DBC keeps both.
+    // Connection and run state are independent of the DBC. Connect throws when the factory
+    // cannot open the adapter, leaving the state unchanged. Start requires a connection and
+    // discards frames the adapter queued while stopped. Loading a DBC keeps both.
     void connect(const ConnectionSettings& settings);
     void disconnect();
     void start();
@@ -54,8 +57,13 @@ public:
 private:
     void run(std::stop_token stop);
     void append_trace(const Frame& frame, double seconds, bool transmit);
+    void receive(const Frame& frame, double seconds);
+    void fail(const std::string& error);
     Session& require_session();
     bool active() const noexcept { return connected_ && running_; }
+    TransportFactory factory_;
+    std::unique_ptr<Transport> transport_;
+    std::string error_;
     ConnectionSettings connection_;
     bool connected_{};
     bool running_{};

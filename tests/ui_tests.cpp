@@ -114,10 +114,16 @@ int main() {
             ImGui::Render();
         };
         check(app.warnings().empty() && !app.unsaved(), "A fresh load must not warn or be dirty");
+#ifndef _WIN32
         app.connection_settings() = {"PCAN_USBBUS1", 500000};
         app.connect();
         check(!app.snapshot().connected && !app.error().empty(),
-              "Connecting an unsupported adapter must show an error");
+              "Connecting an unavailable adapter must show an error");
+#endif
+        app.connection_settings() = {"nonsense", 500000};
+        app.connect();
+        check(!app.snapshot().connected && !app.error().empty(),
+              "Connecting an unknown adapter must show an error");
         app.start();
         check(!app.snapshot().running && !app.error().empty(), "Start needs a connection");
         app.connection_settings() = {can_dude::kLoopbackAdapter, 250000};

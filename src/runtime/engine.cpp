@@ -1,11 +1,12 @@
 #include "can_dude/engine.hpp"
 
-#include <algorithm>
 #include <stdexcept>
+#include <utility>
 
 namespace can_dude {
 
-Engine::Engine() : worker_([this](std::stop_token stop) { run(stop); }) {}
+Engine::Engine(TransportFactory factory)
+    : factory_(std::move(factory)), worker_([this](std::stop_token stop) { run(stop); }) {}
 
 Engine::~Engine() {
     worker_.request_stop();
@@ -32,25 +33,26 @@ Session& Engine::require_session() {
 
 void Engine::connect(const ConnectionSettings& settings) {
     std::lock_guard lock(mutex_);
-    const auto& known = adapters();
-    const auto adapter = std::find_if(known.begin(), known.end(),
-                                      [&](const AdapterInfo& info) { return info.id == settings.adapter; });
-    if (adapter == known.end()) {
-        throw std::runtime_error("Unknown adapter: " + settings.adapter);
-    }
-    if (!adapter->implemented) {
-        throw std::runtime_error(adapter->label + ": PCAN transport is not implemented yet");
-    }
     if (settings.baud == 0) {
         throw std::invalid_argument("Baud rate must be greater than zero");
     }
+    transport_ = factory_(settings);
     connection_ = settings;
     connected_ = true;
     running_ = false;
+    error_.clear();
 }
 
 void Engine::disconnect() {
     std::lock_guard lock(mutex_);
+    transport_.reset();
+    connected_ = false;
+    running_ = false;
+}
+
+void Engine::fail(const std::string& error) {
+    error_ = error;
+    transport_.reset();
     connected_ = false;
     running_ = false;
 }
@@ -60,8 +62,17 @@ void Engine::start() {
     if (!connected_) {
         throw std::runtime_error("Connect to an adapter before starting");
     }
-    if (!running_ && session_) {
-        session_->reset_schedule();
+    if (!running_) {
+        try {
+            while (transport_->receive()) {
+            }
+        } catch (const std::runtime_error& error) {
+            fail(error.what());
+            throw;
+        }
+        if (session_) {
+            session_->reset_schedule();
+        }
     }
     running_ = true;
     wake_.notify_all();
@@ -108,6 +119,7 @@ Snapshot Engine::snapshot() const {
     result.connected = connected_;
     result.running = running_;
     result.connection = connection_;
+    result.error = error_;
     if (session_) {
         result.states = session_->states();
     }
@@ -126,6 +138,23 @@ void Engine::append_trace(const Frame& frame, double seconds, bool transmit) {
     trace_.push_back({frame, seconds, transmit});
 }
 
+void Engine::receive(const Frame& frame, double seconds) {
+    session_->receive(frame);
+    const auto message = session_->database().try_find(frame.id, frame.extended);
+    if (!plotted_ || !message || *message != plotted_->first) {
+        return;
+    }
+    for (const auto& sample : session_->states()[*message].latest) {
+        if (sample.signal == plotted_->second) {
+            if (plot_.size() == 2048) {
+                plot_.pop_front();
+                ++removed_plot_points_;
+            }
+            plot_.push_back({seconds, sample.value});
+        }
+    }
+}
+
 void Engine::run(std::stop_token stop) {
     std::unique_lock lock(mutex_);
     while (!stop.stop_requested()) {
@@ -133,28 +162,23 @@ void Engine::run(std::stop_token stop) {
             wake_.wait(lock, stop, [&] { return active(); });
             continue;
         }
+        const auto now = Session::Clock::now();
+        const auto seconds = std::chrono::duration<double>(now - origin_).count();
         if (session_) {
-            const auto now = Session::Clock::now();
-            const auto seconds = std::chrono::duration<double>(now - origin_).count();
             session_->tick(now, [&](const Frame& frame) {
+                transport_->send(frame);
                 append_trace(frame, seconds, true);
-                append_trace(frame, seconds, false);
-                session_->receive(frame);
-                if (plotted_) {
-                    const auto message = session_->database().find(frame.id, frame.extended);
-                    if (message == plotted_->first) {
-                        for (const auto& sample : session_->states()[message].latest) {
-                            if (sample.signal == plotted_->second) {
-                                if (plot_.size() == 2048) {
-                                    plot_.pop_front();
-                                    ++removed_plot_points_;
-                                }
-                                plot_.push_back({seconds, sample.value});
-                            }
-                        }
-                    }
-                }
             });
+        }
+        try {
+            while (const auto frame = transport_->receive()) {
+                append_trace(*frame, seconds, false);
+                if (session_) {
+                    receive(*frame, seconds);
+                }
+            }
+        } catch (const std::runtime_error& error) {
+            fail(error.what());
         }
         wake_.wait_for(lock, stop, std::chrono::milliseconds(1), [] { return false; });
     }

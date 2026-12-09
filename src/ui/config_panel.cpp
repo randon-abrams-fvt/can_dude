@@ -38,6 +38,9 @@ void App::config_panel(const Snapshot& snapshot, ImGuiCond layout) {
     if (!error_.empty()) {
         ImGui::TextColored(kBad, "Error: %s", error_.c_str());
     }
+    if (!snapshot.error.empty()) {
+        ImGui::TextColored(kBad, "Adapter error: %s", snapshot.error.c_str());
+    }
     for (const auto& warning : warnings_) {
         ImGui::TextColored(kWarn, "Warning: %s", warning.c_str());
     }
@@ -80,8 +83,7 @@ void App::connection_controls(const Snapshot& snapshot) {
     ImGui::SetNextItemWidth(220);
     if (ImGui::BeginCombo("CAN adapter", current.c_str())) {
         for (const auto& adapter : known) {
-            const auto label = adapter.label + (adapter.implemented ? "" : " (no transport yet)");
-            if (ImGui::Selectable(label.c_str(), adapter.id == pending_.adapter)) {
+            if (ImGui::Selectable(adapter.label.c_str(), adapter.id == pending_.adapter)) {
                 pending_.adapter = adapter.id;
             }
         }

@@ -14,16 +14,26 @@ and a Windows Win32/DirectX 11 ImGui/ImPlot frontend.
 - Decode-all/simulate-none defaults independent of legacy CANdoot tags.
 - `GenMsgCycleTime` timing, with a 250 ms fallback for absent/zero values;
   raw `GenSigStartValue` conversion to physical values, otherwise physical zero.
-- Background loopback scheduling independent of rendering, per-message controls,
+- A `Transport` layer under the engine: loopback, and a PCAN-Basic transport for
+  `PCAN_USBBUS1`..`8` at 50k to 1M. Received frames always reach the raw trace,
+  frames not in the DBC are not decoded, and a bus fault disconnects with a
+  visible error.
+- Background scheduling independent of rendering, per-message controls,
   physical signal editing, recent TX/RX trace, and a selected-signal plot.
 - Explicit validation errors for unencodable values, malformed definitions,
   and unsupported messages. Missed simulation periods are skipped, not burst.
 
-**This is not yet a PCAN-connected application.** PCAN transport and DBC
-cycle-time Save/Save As remain to be implemented. PCAN channels can be selected
-and saved, but connecting to one reports that no transport exists yet.
-The supplied PCAN SDK and example DBC remain external resources; neither is
-copied into this repository or distributed by this build.
+**PCAN support is untested on hardware.** The PCAN transport is unit-tested only
+against a fake API on Linux. Nothing here has run on Windows or with a real PCAN
+adapter, and the Windows DLL loader has only been compile-checked. On non-Windows
+hosts, connecting to a PCAN channel reports that PCAN-Basic is only available
+on Windows. DBC cycle-time Save/Save As remains to be implemented.
+The Windows build loads `PCANBasic.dll` from the normal DLL search path (present
+only if a PEAK driver or SDK install put it there), then from the `CAN_DUDE_PCAN_DEV_DIR` CMake
+cache variable, which defaults to `resources/pcan_basic/x64` beside this
+repository and can be overridden or set empty. The supplied PCAN SDK and
+example DBC remain external resources; neither is copied into this repository
+or distributed by this build.
 
 ## Build on Windows
 
@@ -107,8 +117,8 @@ keeps the connection and trace, and adds decoding, simulation and saved
 configuration:
 
 1. **Adapter:** choose the CAN adapter and baud rate, then **Connect** or
-   **Disconnect**. Only the loopback adapter has a transport; the baud rate
-   does not affect it. Settings are locked while connected.
+   **Disconnect**. Loopback ignores the baud rate; PCAN channels use it.
+   Settings are locked while connected. A bus fault disconnects and shows the error.
 2. **Start/Stop:** enabled once connected. Simulated messages transmit only
    while connected and started. Disconnecting also stops.
 3. **Messages:** per-message decode, simulate and cycle-time controls, with
@@ -129,7 +139,8 @@ transmit until you connect and press Start.
 
 Select a message to edit its physical signal values in **Signals and
 simulation**. Use **Plot** beside a signal to capture its decoded values.
-No operation in this version opens hardware or sends physical CAN frames.
+Connecting to a PCAN channel opens that adapter and Start transmits real CAN
+frames onto its bus. This path has not been verified on hardware.
 
 The demo keeps the latest 1024 trace entries and 2048 points for one selected
 plot and reports removed-item counts. These are development limits, not the
@@ -189,8 +200,8 @@ Add a local representative-file load test without copying that file:
 cmake --preset core-debug -DCAN_DUDE_SAMPLE_DBC=/absolute/path/to/example.dbc
 ```
 
-Unknown frame IDs are reported by the core API, not decoded as another
-message. Extended multiplexing, floating-point DBC signals and payloads over
+Frames with unknown IDs are traced and ignored by decoding; `Database::find`
+still throws for them and `try_find` does not. Extended multiplexing, floating-point DBC signals and payloads over
 8 bytes are explicitly unavailable in this slice. Integer UI values use
 `double`, so arbitrary 64-bit integers cannot all be edited exactly. DBC
 cycle-time units are milliseconds under the supported `GenMsgCycleTime`

@@ -107,10 +107,10 @@ MessageSetting* find_message(DbcConfig& config, std::uint32_t id, bool extended)
 
 const std::vector<AdapterInfo>& adapters() {
     static const std::vector<AdapterInfo> list = [] {
-        std::vector<AdapterInfo> result{{kLoopbackAdapter, "Loopback (simulated)", true}};
+        std::vector<AdapterInfo> result{{kLoopbackAdapter, "Loopback (simulated)"}};
         for (int channel = 1; channel <= 8; ++channel) {
             const auto number = std::to_string(channel);
-            result.push_back({"PCAN_USBBUS" + number, "PCAN-USB " + number, false});
+            result.push_back({"PCAN_USBBUS" + number, "PCAN-USB " + number});
         }
         return result;
     }();

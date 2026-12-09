@@ -64,10 +64,18 @@ void Session::reset_schedule() {
 }
 
 void Session::receive(const Frame& frame) {
-    const auto message = database_->find(frame.id, frame.extended);
-    auto& state = states_[message];
+    // A real bus carries frames the DBC does not describe and frames that do not match it.
+    const auto message = database_->try_find(frame.id, frame.extended);
+    if (!message) {
+        return;
+    }
+    auto& state = states_[*message];
     if (state.decode) {
-        database_->decode(message, frame, state.latest);
+        try {
+            database_->decode(*message, frame, state.latest);
+        } catch (const std::runtime_error& error) {
+            state.error = error.what();
+        }
     }
 }
 

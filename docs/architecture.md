@@ -13,9 +13,21 @@ implementation interprets in milliseconds, not a universal J1939 timing rule.
 Basic multiplexing and integer signals are supported; extended multiplexing,
 floating-point signals, and non-Classical-CAN payloads are explicitly unavailable.
 
-PCAN connectivity and DBC Save/Save As are still target features, not
-implemented behavior. Per-DBC configuration persistence, adapter and baud
-selection, and connect/start controls exist for the loopback adapter. Core and headless UI validation
+The Engine talks to a `Transport` (`include/can_dude/transport.hpp`) built by an
+injectable factory. `LoopbackTransport` echoes sent frames. `PcanTransport`
+drives PCAN-Basic 5.1.0.1194 through a small `PcanApi` function table with
+mirrored constants, so portable code never includes `PCANBasic.h`. Only
+`src/platform/pcan_api_windows.cpp` loads `PCANBasic.dll` (default search path,
+then the `CAN_DUDE_PCAN_DEV_DIR` developer fallback) and it is compiled only on
+Windows. Receive faults are fatal: the Engine disconnects and reports
+`Snapshot::error`. Frames whose IDs are not in the DBC are traced but not
+decoded.
+
+The PCAN path is unit-tested against a fake `PcanApi` only. It has not been run
+on Windows or against real hardware, and the Windows loader has been
+compile-checked with a MinGW cross compiler but never executed. DBC
+Save/Save As is still a target feature. Per-DBC configuration persistence and
+adapter, baud and connect/start controls exist. Core and headless UI validation
 run without hardware; the Windows graphics backend still requires validation
 on Windows. See the README for build instructions and current limitations.
 
@@ -117,6 +129,7 @@ loops directly.
 Use an injected transport interface and a deterministic in-memory test
 adapter so decoding, scheduling, and UI-facing state can be exercised without
 hardware. A loopback adapter is a development aid, not proof of PCAN behavior.
+`PcanTransport` and the Engine's fault handling are tested this way.
 
 ## Data flow and ownership
 

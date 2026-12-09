@@ -32,7 +32,18 @@ add_library(can_dude_core
     src/config/config.cpp
     src/dbc/database.cpp
     src/runtime/session.cpp
+    src/runtime/loopback.cpp
+    src/runtime/transport.cpp
+    src/runtime/pcan_transport.cpp
     src/runtime/engine.cpp)
+if(WIN32)
+    # Developer-machine fallback only. The SDK DLL is never copied into the build output.
+    set(CAN_DUDE_PCAN_DEV_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../resources/pcan_basic/x64"
+        CACHE PATH "Fallback folder searched for PCANBasic.dll; empty disables it")
+    target_sources(can_dude_core PRIVATE src/platform/pcan_api_windows.cpp)
+    target_compile_definitions(can_dude_core PRIVATE
+        CAN_DUDE_PCAN_DEV_DIR="${CAN_DUDE_PCAN_DEV_DIR}")
+endif()
 find_package(Threads REQUIRED)
 target_include_directories(can_dude_core PUBLIC include)
 target_compile_features(can_dude_core PUBLIC cxx_std_20)

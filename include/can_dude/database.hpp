@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <filesystem>
 #include <memory>
+#include <optional>
 #include <span>
 #include <string>
 #include <vector>
@@ -47,6 +48,7 @@ public:
     ~Database();
     const std::vector<Message>& messages() const noexcept;
     std::size_t find(std::uint32_t id, bool extended) const;
+    std::optional<std::size_t> try_find(std::uint32_t id, bool extended) const;
     void decode(std::size_t message, const Frame& frame, std::vector<Sample>& output) const;
     Frame encode(std::size_t message, std::span<const double> values) const;
 

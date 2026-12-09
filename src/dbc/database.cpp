@@ -212,12 +212,20 @@ std::shared_ptr<const Database> Database::parse(const std::string& text) {
 
 const std::vector<Message>& Database::messages() const noexcept { return impl_->messages; }
 
-std::size_t Database::find(std::uint32_t id, bool extended) const {
+std::optional<std::size_t> Database::try_find(std::uint32_t id, bool extended) const {
     const auto found = impl_->lookup.find(key(id, extended));
     if (found == impl_->lookup.end()) {
-        throw std::out_of_range("Frame ID and format are not present in the DBC");
+        return std::nullopt;
     }
     return found->second;
+}
+
+std::size_t Database::find(std::uint32_t id, bool extended) const {
+    const auto found = try_find(id, extended);
+    if (!found) {
+        throw std::out_of_range("Frame ID and format are not present in the DBC");
+    }
+    return *found;
 }
 
 void Database::decode(std::size_t index, const Frame& frame, std::vector<Sample>& output) const {

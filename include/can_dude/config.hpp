@@ -15,10 +15,9 @@ inline constexpr const char* kLoopbackAdapter = "loopback";
 struct AdapterInfo {
     std::string id;
     std::string label;
-    bool implemented{};
 };
 
-// Static list for now: loopback plus the PCAN channel names. No SDK discovery yet.
+// Static list: loopback plus the PCAN channel names. No SDK discovery.
 const std::vector<AdapterInfo>& adapters();
 const std::vector<std::uint32_t>& baud_rates();
 
